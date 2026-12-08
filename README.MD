@@ -28,3 +28,10 @@
 * [ADR 004: Паралельне оновлення активності (Fork/Join) та розсилка без ACK](adr/004-parallel-persistence-and-async-delivery.md)
 * [Історія промптів та аудит ШІ (Завдання 4)](ai/prompts_task4.md)
 * [Звіт захисту (Завдання 4)](DEFENSE_task4.md)
+
+### Завдання 5: Архітектура (Component Diagram)
+* [Архітектурна специфікація, трасування та розбіжності](spec.md)
+* [Компонентна діаграма системи EchoLink](diagram_component.md)
+* [ADR 005: Багатошарова модульна архітектура з патерном Repository](adr/005-layered-modular-architecture-and-repository-pattern.md)
+* [Історія промптів та аудит ШІ (Завдання 5)](ai/prompts_task5.md)
+* [Звіт захисту (Завдання 5)](DEFENSE_task5.md)

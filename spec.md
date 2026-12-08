@@ -165,3 +165,23 @@
 * Компонентна діаграма у файлі `diagram_component.md` описує всі 5 рівнів (`UI`, `API/Transport`, `Services`, `Data Access`, `Database`) та зовнішні інтеграції.
 * Для кожного компонента явно задано `provided` та `required` інтерфейси, а залежності спрямовані строго зверху вниз (без циклічних залежностей між шарами).
 * Чітко окреслено межу системи `EchoLinkSystem` та показано взаємодію із зовнішніми системами виключно через виділені інтерфейси.
+
+## 4. Наскрізне трасування компонентів до попередніх моделей (Завдання 1–4)
+
+| Компонент / Інтерфейс | Модель даних (Завдання 1 — ER) | Вимоги та UC (Завдання 2) | Взаємодія (Завдання 3 — Sequence) | Процес (Завдання 4 — Activity) |
+| :--- | :--- | :--- | :--- | :--- |
+| `ConsoleTUI` / `ClientNetworkAdapter` (`IClientSession`) | Відображення `User`, `ChatRoom`, `Message` | `UC: Відправка / Отримання повідомлень`, `REQ-F02` | Актор `Client`, отримання `200 OK` та `pushEvent` | Пули `Client` та `OtherClients` (`Send signal` / `Accept event`) |
+| `TCPGateway` (`ITCPProtocol`) & `SessionManager` (`ISessionContext`) | Ідентифікатори `user_id`, `chat_id` | `<<include>> Валідація тексту`, `REQ-F01` | `TCPServer`, перевірка `len(payload) <= 1000` | Пул `TCPServer`: визначення `userId` із сесії та первинна фільтрація |
+| `AuthService` (`IAuthService`) & `OAuth2 Provider` (`IOAuth2Verify`) | Сутність `User` (`id`, `username`, `password_hash`) | `UC: Авторизація`, `REQ-F01` | Підтвердження автентифікованої сесії клієнта | Попередня умова встановлення сесії `userId` |
+| `ChatService` (`IChatAccess`) | `ChatRoom`, зв'язок `User–ChatRoom` | Передумова участі в чаті | `verifyUserAccess(chatId, userId)` (`403 Forbidden`) | Розгалуження `accessStatus == true?` |
+| `MessageService` (`IMessageService`) | Сутність `Message` (`id`, `content`, `sent_at`) | `UC: Відправка повідомлення`, `REQ-F02`, `REQ-F03` | Координація `insertMessage` та async `pushEvent` | Паралельний `Fork/Join`, перевірка транзакції (`500`) та розсилка |
+| `SecurityAuditService` (`ISecurityAudit`) & `SMTP Alert API` (`IAlertDelivery`) | Журнал подій безпеки `AuditLog` | НФВ безпеки | `opt` усередині `break` (`logSuspiciousActivity`) | Гілка `Довжина payload > 5000?` перед `400 Bad Request` |
+| `User/Chat/Message/AuditRepository` & `PostgreSQL DB` (`IPostgreSQLConnection`) | Усі таблиці та зв'язки ER-моделі | Збереження стану системи | Учасник `Database` (`insertMessage`, `verifyUserAccess`) | Пул `Database` (`insertMessage` + `updateRoomActivity`) |
+
+## 5. Топ-3 розбіжності між компонентною архітектурою та попередніми моделями
+
+| № | Розбіжність | Рішення та узгодження в специфікації |
+| :-: | :--- | :--- |
+| **1** | **Деталізація внутрішньої структури `TCPServer` (Завдання 3–4) на 3 окремі шари (`API/Transport`, `Application Services`, `Data Access`):** у Sequence та Activity сервер виступав єдиним учасником `TCPServer`, тоді як для архітектурної реалізації на C++ необхідно розділити мережевий транспорт, бізнес-логіку та доступ до БД. | Зафіксовано в `spec.md` (Завдання 5, п. 2) та `ADR 005`: збережено зовнішній контракт `ITCPProtocol`, а внутрішню відповідальність розподілено між `TCPGateway`, сервісами та репозиторіями. |
+| **2** | **Введення нових сутностей фізичної моделі (`AuditLog` для `AuditRepository` та атрибута `unread_count` у `ChatRepository`)** порівняно з базовою концептуальною ER-діаграмою Завдання 1 (`User`, `ChatRoom`, `Message`). | Узгоджено з розбіжностями Завдань 3 і 4: `AuditRepository` та `ChatRepository` інкапсулюють розширену фізичну схему БД, не порушуючи зв'язків базової концептуальної ER-моделі. |
+| **3** | **Додавання зовнішніх інтеграцій (`OAuth2 / Identity Provider` та `SMTP / Security Alert API`)** поза межами `EchoLinkSystem`, які не фігурували в базовому сценарії відправки повідомлення в Завданнях 3–4. | Виділено за межу системи через абстрактні інтерфейси `IOAuth2Verify` та `IAlertDelivery` для покриття сценаріїв входу (`REQ-F01`) та ескалації інцидентів безпеки (`logSuspiciousActivity`). |
