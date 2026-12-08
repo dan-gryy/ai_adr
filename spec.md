@@ -131,3 +131,37 @@
 | **1** | **Паралельне оновлення активності (`updateRoomActivity`) та лічильника непрочитаних повідомлень** відсутнє на діаграмах послідовності Завдання 3 (там був лише `insertMessage`) і не має поля в ER-моделі Завдання 1. | Зафіксовано в `spec.md` (Завдання 4, п. 2) та `ADR 004` як розширення фізичної схеми зв'язку `User–ChatRoom` (додавання атрибута `unread_count` у фізичну модель БД). |
 | **2** | **Послідовність перевірок та джерело `userId`:** у Завданні 3 Сценарій 2 починався з `validateLength`, а Сценарії 1 і 3 — з `verifyUserAccess` і приймали `userId` від клієнта без перевірки сесії. | Уніфіковано в `spec.md` (Завдання 4, п. 2): `userId` береться виключно з автентифікованої TCP-сесії сервера, а перевірки завжди виконуються у порядку `validateLength` -> `verifyUserAccess`. |
 | **3** | **Гілка `500 Internal Error` після `Join` та перевірка наявності онлайн-отримувачів** деталізовані на Activity-діаграмі, але не показані у базових сценаріях Sequence Завдання 3. | Включено до критеріїв приймання Завдання 4 у `spec.md` як обов'язкові крайові випадки керування потоком виконання. |
+
+
+# Завдання 5: Архітектура — Компонентна діаграма (Component Diagram)
+
+## 1. Архітектурний стиль, вибір нотації та межа системи
+Архітектура застосунку **EchoLink** побудована за принципом **багатошарової клієнт-серверної модульної архітектури (Layered Client-Server Architecture)** із чітким виділенням `provided` та `required` інтерфейсів. Діаграму побудовано в декларативному синтаксисі **Mermaid (`flowchart TB`)** із використанням UML-стереотипів інтерфейсів (`«provided»` / `«required»`) та меж системи (`subgraph`), що забезпечує нативний рендеринг у GitHub без розсинхронізації вихідного коду й зображення.
+
+* **Межа системи (`EchoLinkSystem`):** охоплює клієнтський застосунок (`ConsoleTUI`, `ClientNetworkAdapter`), багатопотоковий C++ сервер (`API/Transport`, `Application Services`, `Data Access`) та реляційну базу даних `PostgreSQL DB`.
+* **Поза межами системи (`ExternalSystems`):** знаходяться зовнішній провайдер ідентифікації `OAuth2 / Identity Provider` (для верифікації облікових записів під час входу) та зовнішній шлюз сповіщень `SMTP / Security Alert API` (для надсилання алертів адміністратору при критичних інцидентах безпеки `logSuspiciousActivity`).
+
+## 2. Каталог компонентів та їхніх інтерфейсів (Provided / Required)
+
+| Шар | Компонент | Provided-інтерфейс | Required-інтерфейси | Призначення |
+| :--- | :--- | :--- | :--- | :--- |
+| **UI / Client** | `ConsoleTUI` | — | `IClientSession` | Відображення списку кімнат, історії повідомлень та обробка вводу користувача |
+| **UI / Client** | `ClientNetworkAdapter` | `IClientSession` | `ITCPProtocol` | Серіалізація TCP-фреймів (`sendMessage`) та асинхронний прийом подій (`pushEvent`) |
+| **API / Transport** | `TCPGateway` | `ITCPProtocol` | `ISessionContext`, `IAuthService`, `IMessageService`, `ISecurityAudit` | Прийом вхідних TCP-з'єднань, первинна валідація довжини фрейму (`<= 1000`) і маршрутизація запитів |
+| **API / Transport** | `SessionManager` | `ISessionContext` | — | Зберігання контексту автентифікованого з'єднання та визначення `userId` на стороні сервера |
+| **Services** | `AuthService` | `IAuthService` | `IUserRepository`, `IOAuth2Verify` | Автентифікація клієнта, керування сесіями та перевірка зовнішніх токенів |
+| **Services** | `ChatService` | `IChatAccess` | `IChatRepository` | Перевірка прав участі (`verifyUserAccess`), створення кімнат та оновлення лічильника активності |
+| **Services** | `MessageService` | `IMessageService` | `IChatAccess`, `IMessageRepository`, `IChatRepository`, `IClientSession` | Координація транзакційного збереження повідомлення, оновлення активності та async-розсилки `pushEvent` |
+| **Services** | `SecurityAuditService` | `ISecurityAudit` | `IAuditRepository`, `IAlertDelivery` | Фіксація аномально великих фреймів (`payload > 5000`) та ескалація критичних подій |
+| **Data Access** | `UserRepository` | `IUserRepository` | `IPostgreSQLConnection` | CRUD-операції над сутністю `User` |
+| **Data Access** | `ChatRepository` | `IChatRepository` | `IPostgreSQLConnection` | Доступ до `ChatRoom` та асоціативного зв'язку `User–ChatRoom` (`updateRoomActivity`) |
+| **Data Access** | `MessageRepository` | `IMessageRepository` | `IPostgreSQLConnection` | Транзакційний запис і вибірка повідомлень (`insertMessage`) |
+| **Data Access** | `AuditRepository` | `IAuditRepository` | `IPostgreSQLConnection` | Запис подій безпеки у журнал аудиту (`AuditLog`) |
+| **Database** | `PostgreSQL DB` | `IPostgreSQLConnection` | — | Постійне зберігання даних з підтримкою ACID-транзакцій |
+| **External** | `OAuth2 / Identity Provider` | `IOAuth2Verify` | — | Зовнішня верифікація облікових записів та токенів доступу |
+| **External** | `SMTP / Security Alert API` | `IAlertDelivery` | — | Зовнішня доставка листів-сповіщень про підозрілу активність |
+
+## 3. Критерії приймання (Acceptance Criteria)
+* Компонентна діаграма у файлі `diagram_component.md` описує всі 5 рівнів (`UI`, `API/Transport`, `Services`, `Data Access`, `Database`) та зовнішні інтеграції.
+* Для кожного компонента явно задано `provided` та `required` інтерфейси, а залежності спрямовані строго зверху вниз (без циклічних залежностей між шарами).
+* Чітко окреслено межу системи `EchoLinkSystem` та показано взаємодію із зовнішніми системами виключно через виділені інтерфейси.
